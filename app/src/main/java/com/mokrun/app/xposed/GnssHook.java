@@ -87,7 +87,10 @@ public final class GnssHook {
     }
 
     private static void emit() {
-        if (!MotionEngine.isActive()) return;
+        // 质量字段按「已启用」生效（含 PREPARED）：应用在预备期也会采样本，
+        // 那时给它真实 GNSS（室内 0 星）会判「GPS 轨迹异常」，且要跑一段才恢复。
+        // 这里只推卫星/质量，不动坐标——预备期仍显示真实位置。
+        if (!MotionEngine.isSessionEnabled()) return;
         GnssStatus st = build();
         if (st == null) return;
         List<GnssStatus.Callback> ls;
