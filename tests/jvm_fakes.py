@@ -399,7 +399,9 @@ public class Location {
     public void setAltitude(double v) { altitude=v; } public double getAltitude() { return altitude; }
     public void setTime(long v) { time=v; } public long getTime() { return time; }
     public void setElapsedRealtimeNanos(long v) { elapsed=v; }
-    public void setExtras(android.os.Bundle b) {}
+    android.os.Bundle extrasBundle;
+    public void setExtras(android.os.Bundle b) { extrasBundle = b; }
+    public android.os.Bundle getExtras() { return extrasBundle; }
 }
 """,
     "android/location/LocationListener.java": """

@@ -201,6 +201,14 @@ public final class MotionEngine {
     private static Handler sHandler = null;
     private static long sTicks = 0;
     private static long sLastTick = 0L;
+    /**
+     * 时间接缝：生产环境恒为系统时间；JVM 回归可写入固定值来复现「采样相位抖动」。
+     * 只在 tick()/current() 里使用，避免测试依赖真实等待。
+     */
+    private static volatile long sNowOverride = 0L;
+
+    static long now() { return sNowOverride != 0L ? sNowOverride : System.currentTimeMillis(); }
+
     /** 定位监听器：value = true 表示单次定位（requestSingleUpdate），投递一次即解除 */
     private static final Map<LocationListener, Boolean> sListeners =
             Collections.synchronizedMap(new IdentityHashMap<LocationListener, Boolean>());
@@ -434,11 +442,54 @@ public final class MotionEngine {
         XposedBridge.log(TAG + ": mode set to " + mode + " (via command)");
     }
 
+
+    /**
+     * 不改状态地预测「沿路线再前进 ahead 米」的位置。
+     *
+     * 目的：current() 返回的不再是 250 ms 阶跃落点，而是按时间插值到「此刻」的位置。
+     * 否则应用在非 250 ms 整数倍采样时，看到的位移在 3/4/5 个 tick 之间跳，
+     * 算出的速度在 3.6~6.0 m/s 之间抖，分段的配速着色就会黄绿交替。
+     */
+    private static double[] peekAhead(double ahead) {
+        int n = sLat.length;
+        if (n < 2 || ahead <= 0) return new double[]{sCurLat, sCurLon};
+        int seg = sSeg;
+        if (seg < 0 || seg > n - 1) { seg = 0; }
+        double prog = sSegProgress;
+        int dir = sDir == 0 ? 1 : sDir;
+        double remaining = ahead;
+        int guard = 0;
+        while (remaining > 1e-9 && guard++ < 4096) {
+            int other = seg + dir;
+            if (other < 0 || other >= n) { dir = -dir; other = seg + dir; }
+            if (other < 0 || other >= n) break;
+            double segLen = dist(sLat[seg], sLon[seg], sLat[other], sLon[other]);
+            double left = segLen - prog;
+            if (left <= 1e-9) { seg = other; prog = 0; continue; }
+            if (remaining < left) { prog += remaining; remaining = 0; }
+            else { remaining -= left; seg = other; prog = 0; }
+        }
+        int other = seg + dir;
+        if (other < 0 || other >= n) other = seg;
+        double segLen = dist(sLat[seg], sLon[seg], sLat[other], sLon[other]);
+        double f = segLen <= 1e-9 ? 0 : Math.max(0, Math.min(1, prog / segLen));
+        return new double[]{
+                sLat[seg] + (sLat[other] - sLat[seg]) * f,
+                sLon[seg] + (sLon[other] - sLon[seg]) * f};
+    }
+
     public static Location current() {
         Location l = new Location("gps");
-        l.setLatitude(sCurLat);
-        l.setLongitude(sCurLon);
-        l.setSpeed(speedNow());
+        // 按「此刻」插值：应用无论何时采样，位移都严格等于 速度 × 间隔
+        double ahead = 0.0;
+        if (isRunningNow() && sLastTick > 0L) {
+            double dt = (now() - sLastTick) / 1000.0;
+            if (dt > 0) ahead = sSpeed * Math.min(dt, DT_MAX);
+        }
+        double[] p = peekAhead(ahead);
+        l.setLatitude(p[0]);
+        l.setLongitude(p[1]);
+        l.setSpeed(isRunningNow() ? sSpeed : 0f);
         l.setAccuracy(3.0f);
         l.setAltitude(altitude());
         l.setTime(System.currentTimeMillis());
@@ -680,7 +731,7 @@ public final class MotionEngine {
         sRunCheckedAt = System.currentTimeMillis();
         sConfigLoaded = true;
         // 预备态不建立运动时间基准：确认时再重置，避免补算停留时长
-        sLastTick = 0L;
+        sLastTick = now();   // 首帧基准：dt=0，避免「一次推进 DT_MAX 秒」的假尖峰
         XposedBridge.log(TAG + ": prepared session=" + sSessionId
                 + " mode=PREPARED points=" + sLat.length);
         sendAck(sSessionId, "", true, null, OP_PREPARE);
@@ -1077,7 +1128,7 @@ public final class MotionEngine {
         sSteps = 0;
         sStepAccum = 0;
         sTicks = 0;
-        sLastTick = 0;
+        sLastTick = now();
     }
 
     // ---- tick --------------------------------------------------------------
