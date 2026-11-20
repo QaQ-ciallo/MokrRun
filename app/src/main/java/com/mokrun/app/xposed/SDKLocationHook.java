@@ -243,7 +243,8 @@ public final class SDKLocationHook {
                         @Override protected void afterHookedMethod(MethodHookParam p) {
                             Object r = p.getResult();
                             probe("qr:" + n, r == null ? "null" : String.valueOf(r));
-                            if (!MotionEngine.isActive()) return;
+                            // 只伪装质量字段，与坐标无关：预备期也要健康
+                            if (!MotionEngine.isSessionEnabled()) return;
                             // 实测真实值：getGPSStatus=0、getGPSSatellites=0、isInstalledHighDangerMockApp=false
                             // 「GPS ✕」与「轨迹异常」就是这两个 0 判出来的，这里给成健康值。
                             if ("getGPSStatus".equals(n)) {
