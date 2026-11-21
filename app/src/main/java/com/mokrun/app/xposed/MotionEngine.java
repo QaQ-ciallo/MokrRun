@@ -730,8 +730,9 @@ public final class MotionEngine {
         sIntentMode = true;
         sRunCheckedAt = System.currentTimeMillis();
         sConfigLoaded = true;
-        // 预备态不建立运动时间基准：确认时再重置，避免补算停留时长
-        sLastTick = now();   // 首帧基准：dt=0，避免「一次推进 DT_MAX 秒」的假尖峰
+        // 预备态不推进：这里只是给非运行态一个合理的时间基准（tick() 在非运行态每个 tick 也会刷新它）。
+        // 确认时 resetCounters() 会把它重打到确认时刻，所以预备期停留不会被补算成距离。
+        sLastTick = now();
         XposedBridge.log(TAG + ": prepared session=" + sSessionId
                 + " mode=PREPARED points=" + sLat.length);
         sendAck(sSessionId, "", true, null, OP_PREPARE);
@@ -797,7 +798,8 @@ public final class MotionEngine {
         sSegProgress = 0;
         sDir = 1;
         cancelFaceFreeze("confirm");
-        // 重置累计：步数基数保持单调，里程归零，sLastTick 归零 → 首个 tick 用 250ms 基准
+        // 重置累计：步数基数保持单调，里程归零；sLastTick 打在「确认那一刻」，
+        // 首个 tick 只按确认后的真实间隔推进（上限 DT_MAX），不补算预备期停留。
         resetCounters();
         sMode = MODE_RUNNING;
         sIntentMode = true;
