@@ -25,7 +25,9 @@ import de.robv.android.xposed.XposedHelpers;
  * 做法：
  *   拦 registerGnssStatusCallback，记下回调，然后每秒用 GnssStatus.Builder
  *   造一份「12~16 颗星、全部参与定位、CN0 28~34」的状态推给它。
- *   只在模拟运行中推送（MotionEngine.isActive()），未开始时不干预。
+ *   只在会话已启用时推送（MotionEngine.isSessionEnabled()），未启用时不干预。
+ *   预备态也推送：目标应用在预备期就会采样质量字段，室内真实 0 星会被判「GPS 轨迹异常」。
+ *   结束（mode=0）后 sSessionEnabled=false，真实 GNSS 原样放行。
  */
 public final class GnssHook {
 
