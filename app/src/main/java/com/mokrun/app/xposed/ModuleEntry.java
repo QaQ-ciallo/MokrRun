@@ -49,6 +49,9 @@ public class ModuleEntry implements IXposedHookLoadPackage {
                             LocationProbe.install(cl);
                             SensorHook.install(cl);
                             AntiDetect.install(cl);
+                            DetectionBypass.install(cl);
+                            EnvironmentHooks.install(cl);
+                            AdHooks.install(cl);
                             SDKLocationHook.install(cl);
                             GnssHook.install(cl);
                             IntentBridge.install(cl);
