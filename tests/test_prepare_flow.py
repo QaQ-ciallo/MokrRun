@@ -76,6 +76,8 @@ public class PrepareFlowRegression {
         Method m = MotionEngine.class.getDeclaredMethod("readMode"); m.setAccessible(true);
         return ((Integer) m.invoke(null)).intValue();
     }
+    /** 固定引擎「此刻」（MotionEngine.now()）：只影响 current() 一侧，tick() 仍走真实时钟 */
+    static void setNow(long ms) throws Exception { set("sNowOverride", Long.valueOf(ms)); }
     static void tickAfter(long msAgo) throws Exception {
         set("sLastTick", Long.valueOf(System.currentTimeMillis() - msAgo));
         call("tick");
@@ -314,7 +316,16 @@ public class PrepareFlowRegression {
             check(Math.abs(RouteDraft.toleranceM(40) - 120.0) < 0.001, "tolerance scale wrong");
 
         } else if (which.equals("confirm_initializes_position_and_segment")) {
+            // 确认落点与「此刻」的位置是两条时钟：current() 走可注入的 now()，
+            // tick() 的距离推进走真实时钟。这里把测试时钟固定在确认之前的同一时刻，
+            // 让 applyConfirm() 写入的 sLastTick 与首次 current() 读取的 now() 相等，
+            // 位移才严格为 0；否则 sub-ms 的真实间隔会带来毫米级偏移，
+            // 断言 1e-9 会随机失败（实测 6/14）。
+            // 固定值必须是真实量级：tick() 用真实时钟，常量会被 DT_MAX(2s) 钳制。
+            long t0 = System.currentTimeMillis();
+            setNow(t0);
             MotionEngine.prepareSession("s1", CFG);
+            setNow(t0);
             check(MotionEngine.applyConfirm("s1", "t1", CFG, ORIGIN, ROUTE) == null, "confirm failed");
             android.location.Location cur = MotionEngine.current();
             check(Math.abs(cur.getLatitude() - 30.0) < 1e-9,
@@ -322,8 +333,49 @@ public class PrepareFlowRegression {
             check(Math.abs(cur.getLongitude() - 120.0) < 1e-9,
                     "confirm 后当前位置未初始化：lon=" + cur.getLongitude());
             check(i("sSeg") == 0, "confirm 后段索引未重置：" + i("sSeg"));
-            tickAfter(250L);
+            setNow(0L);                     // 交还真实时钟，保证下面的 tick 走真实 dt
+            tickAfter(250L);                // 显式推进 250 ms 验证首帧
             check(d("sDistTotal") < 3.0, "首个 tick 出现跳跃：" + d("sDistTotal"));
+            check(Math.abs(d("sDistTotal") - 1.2) < 0.2,
+                    "首帧位移应≈1.2 m（4.8 m/s × 0.25 s），实为 " + d("sDistTotal"));
+
+        } else if (which.equals("confirm_stamps_motion_clock")) {
+            // 契约：确认时把运动时钟基准打在「确认那一刻」，首个 tick 只按之后的真实间隔推进；
+            // current() 的位置 = 起点 + 速度 × min(确认后经过的时间, DT_MAX)。
+            long t0 = System.currentTimeMillis();
+            setNow(t0);
+            MotionEngine.prepareSession("s1", CFG);
+            setNow(t0);
+            check(MotionEngine.applyConfirm("s1", "t1", CFG, ORIGIN, ROUTE) == null, "confirm failed");
+            check(l("sLastTick") == t0, "确认时未把 sLastTick 打在确认时刻：" + l("sLastTick") + " vs " + t0);
+            double perMetre = 1.0 / 111320.0;
+            setNow(t0 + 500L);
+            android.location.Location half = MotionEngine.current();
+            check(Math.abs(half.getLatitude() - (30.0 + 2.4 * perMetre)) < 1e-6,
+                    "确认后 0.5 s 应前进 2.4 m，实为 lat=" + half.getLatitude());
+            setNow(t0 + 3000L);
+            android.location.Location capped = MotionEngine.current();
+            check(Math.abs(capped.getLatitude() - (30.0 + 9.6 * perMetre)) < 1e-5,
+                    "超过 DT_MAX 的部分应被截断（上限 9.6 m），实为 lat=" + capped.getLatitude());
+            setNow(0L);
+
+        } else if (which.equals("session_quality_gate_lifecycle")) {
+            // 契约：质量字段/合成卫星的伪装门控是「会话已启用」，不是「已确认路线」；
+            // 坐标覆盖仍然只由确认后的 RUNNING/PAUSED 决定。结束即全部恢复真实。
+            MotionEngine.prepareSession("s1", CFG);
+            check(MotionEngine.isSessionEnabled(), "prepared 应处于会话已启用");
+            check(!MotionEngine.shouldOverridePosition(), "prepared 不应覆盖坐标");
+            check(!MotionEngine.shouldAdvanceMotion(), "prepared 不应推进");
+            check(MotionEngine.applyConfirm("s1", "t1", CFG, ORIGIN, ROUTE) == null, "confirm failed");
+            check(MotionEngine.isSessionEnabled() && MotionEngine.shouldOverridePosition()
+                    && MotionEngine.shouldAdvanceMotion(), "running 三态判断不一致");
+            MotionEngine.setMode(2);
+            check(MotionEngine.isSessionEnabled(), "paused 仍应伪装质量字段");
+            check(MotionEngine.shouldOverridePosition(), "paused 应保持坐标接管（冻结）");
+            check(!MotionEngine.shouldAdvanceMotion(), "paused 不应推进");
+            MotionEngine.setMode(0);
+            check(!MotionEngine.isSessionEnabled(), "结束应关闭会话（质量伪装恢复真实）");
+            check(!MotionEngine.shouldOverridePosition(), "结束应交还真实定位");
 
         } else if (which.equals("short_route_after_long_no_overflow")) {
             String longRoute = "[{\"lat\":30.001,\"lng\":120.0},{\"lat\":30.002,\"lng\":120.0},"
@@ -681,6 +733,8 @@ CASES = [
     # 草稿校验（形状/新鲜度/连续性容差）
     "route_draft_rules",
     "confirm_initializes_position_and_segment",
+    "confirm_stamps_motion_clock",
+    "session_quality_gate_lifecycle",
     "short_route_after_long_no_overflow",
     "provider_does_not_replace_confirmed_route",
     "pause_command_does_not_replace_route",
