@@ -75,7 +75,9 @@ public final class ConfigSync {
                 + ";sat=14"
                 + ";qr=2"
                 + ";acc=0"
-                + ";rs=1";
+                + ";rs=1"
+                // 横向抖动幅度（米）：让轨迹不像机器画的直线；0 = 关闭
+                + ";jit=0.9";
     }
 
     /**

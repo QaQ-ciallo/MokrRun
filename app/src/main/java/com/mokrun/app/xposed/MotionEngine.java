@@ -487,6 +487,20 @@ public final class MotionEngine {
             if (dt > 0) ahead = sSpeed * Math.min(dt, DT_MAX);
         }
         double[] p = peekAhead(ahead);
+        // 真实跑步不会贴着折线走：沿路线法向叠加慢变偏移（幅度由 cfg 的 jit 控制，
+        // 默认 0 = 关闭）。只改横向、不改沿路线推进，因此里程与步数口径不受影响；
+        // 暂停/预备不抖动，确认后的前 20 秒渐入，保证「确认瞬间位置 = 起点」。
+        if (isRunningNow()) {
+            double off = lateralOffsetMetres(now());
+            if (off != 0.0) {
+                double[] nm = normalMetres();
+                if (nm != null) {
+                    double cosLat = Math.max(0.2, Math.cos(Math.toRadians(p[0])));
+                    p[0] += (nm[0] * off) / METRES_PER_DEG;
+                    p[1] += (nm[1] * off) / (METRES_PER_DEG * cosLat);
+                }
+            }
+        }
         l.setLatitude(p[0]);
         l.setLongitude(p[1]);
         l.setSpeed(isRunningNow() ? sSpeed : 0f);
@@ -505,6 +519,48 @@ public final class MotionEngine {
         } catch (Throwable ignored) {
         }
         return l;
+    }
+
+    // ---- 位置抖动（让轨迹不像机器画出来的直线） -----------------------------
+
+    /** 纬度方向每度对应的米数（小范围内足够精确） */
+    private static final double METRES_PER_DEG = 111320.0;
+
+    /** 横向抖动幅度（米），由 cfg 的 jit 下发；0 = 关闭，保持原有的纯直线行为 */
+    private static double sJitter = 0.0;
+
+    /** 本次确认的时刻：抖动在此之后渐入，保证确认瞬间位置严格等于起点 */
+    private static long sSessionStart = 0L;
+
+    /**
+     * 当前位置相对路线的横向偏移（米）。用两个不同周期的正弦叠加成平滑随机游走：
+     * 确定性、无需 Random，JVM 与真机结果一致，便于回归断言。
+     */
+    static double lateralOffsetMetres(long tMs) {
+        if (sJitter <= 0.0 || sSessionStart <= 0L) return 0.0;
+        double s = (tMs - sSessionStart) / 1000.0;
+        if (s <= 0.0) return 0.0;
+        double ramp = Math.min(1.0, s / 20.0);
+        double n = 0.6 * Math.sin(s / 2.6) + 0.4 * Math.sin(s / 1.1 + 1.7);
+        return sJitter * ramp * n;
+    }
+
+    /** 当前路段的单位法向（米制），返回 {north, east}；退化路段返回 null */
+    private static double[] normalMetres() {
+        int n = sLat.length;
+        if (n < 2) return null;
+        int a = sSeg;
+        if (a < 0 || a > n - 1) a = 0;
+        int dir = sDir == 0 ? 1 : sDir;
+        int b = a + dir;
+        if (b < 0 || b >= n) b = a - dir;
+        if (b < 0 || b >= n) return null;
+        double cosLat = Math.cos(Math.toRadians((sLat[a] + sLat[b]) / 2.0));
+        double north = (sLat[b] - sLat[a]) * METRES_PER_DEG;
+        double east = (sLon[b] - sLon[a]) * METRES_PER_DEG * cosLat;
+        double len = Math.sqrt(north * north + east * east);
+        if (len < 1e-6) return null;
+        return new double[]{-east / len, north / len};
     }
 
     // ---- lifecycle ---------------------------------------------------------
@@ -734,7 +790,8 @@ public final class MotionEngine {
         // 确认时 resetCounters() 会把它重打到确认时刻，所以预备期停留不会被补算成距离。
         sLastTick = now();
         XposedBridge.log(TAG + ": prepared session=" + sSessionId
-                + " mode=PREPARED points=" + sLat.length);
+                + " mode=PREPARED points=" + sLat.length
+                + " jit=" + sJitter + "m");
         sendAck(sSessionId, "", true, null, OP_PREPARE);
     }
 
@@ -803,6 +860,8 @@ public final class MotionEngine {
         resetCounters();
         sMode = MODE_RUNNING;
         sIntentMode = true;
+        // 抖动从确认这一刻起算（渐入），确认瞬间的取样仍严格等于起点
+        sSessionStart = now();
         sRunCheckedAt = System.currentTimeMillis();
         sAppliedToken = token;
         sendAck(session, token, true, null);
@@ -961,6 +1020,7 @@ public final class MotionEngine {
         int rs = -1;
         float alt = -1f;
         int acc = -2;
+        double jit = -1.0;
         if (cfg != null) {
             String[] parts = cfg.split(";");
             for (int i = 0; i < parts.length; i++) {
@@ -979,6 +1039,7 @@ public final class MotionEngine {
                     else if ("rs".equals(k)) rs = Integer.parseInt(v);
                     else if ("alt".equals(k)) alt = Float.parseFloat(v);
                     else if ("acc".equals(k)) acc = Integer.parseInt(v);
+                    else if ("jit".equals(k)) jit = Double.parseDouble(v);
                 } catch (Throwable ignored) {
                 }
             }
@@ -990,6 +1051,8 @@ public final class MotionEngine {
         if (alt > ALT_MIN) sAlt = inRange(alt, ALT_MIN, ALT_MAX) ? alt : sAlt;
         // acc<0 是「不伪装、保留真实值」的显式约定（见 SDKLocationHook），因此接受 -1
         if (acc >= ACC_MIN) sGpsAccStatus = inRange(acc, ACC_MIN, ACC_MAX) ? acc : sGpsAccStatus;
+        // 横向抖动幅度：0 = 关闭；上限 3 m，超过就不像人了
+        if (jit >= 0.0) sJitter = jit <= 3.0 ? jit : 3.0;
         applyConfigInner(sp, cd, st);
     }
 
