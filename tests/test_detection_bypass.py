@@ -85,6 +85,14 @@ public class DetectionBypassRegression {
         check(TargetPolicy.buttonFor("com.bxkj.student.v2.ui.MainActivity") == null,
                 "非说明页不得自动点击");
 
+        // 6) 「GPS 轨迹异常」软提示：只点旁路按钮，不代点提交
+        String warn = "注意\n当前GPS轨迹异常，手机无法获取您的准确位置\n继续跑步\n设置运动权限";
+        check("继续跑步".equals(TargetPolicy.autoDismissButton(warn)), "应自动点「继续跑步」");
+        String submit = "注意\n当前GPS轨迹异常，手机无法获取您的准确位置\n直接提交\n设置运动权限";
+        check(TargetPolicy.autoDismissButton(submit) == null, "提交按钮不得代点");
+        check(TargetPolicy.autoDismissButton("普通提示\n继续跑步") == null, "非该提示不得自动点");
+        check(TargetPolicy.autoDismissButton(null) == null, "null 文案必须安全");
+
         System.out.println("检测绕过策略契约全部通过");
     }
 }

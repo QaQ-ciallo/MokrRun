@@ -18,6 +18,15 @@ public final class TargetPolicy {
             {"com.bxkj.student.v2.ui.sports.set.SportsDescriptionActivity", "开始锻炼"},
     };
 
+    /**
+     * 目标应用的「GPS 轨迹异常」软提示：跑步中每约 61 秒弹一次，按钮形如
+     * 「继续跑步 / 设置运动权限」。这里只自动点掉**继续跑步**这类旁路按钮；
+     * 结束时的「直接提交」属于用户的提交决定，模块不代点。
+     */
+    static final String GPS_WARN_MARKER = "GPS轨迹异常";
+
+    static final String[] GPS_WARN_SAFE_BUTTONS = {"继续跑步"};
+
     private TargetPolicy() {}
 
     public static boolean isAdPackage(String pkg) {
@@ -32,6 +41,18 @@ public final class TargetPolicy {
         if (activityClass == null) return null;
         for (int i = 0; i < AUTO_CONFIRM.length; i++) {
             if (AUTO_CONFIRM[i][0].equals(activityClass)) return AUTO_CONFIRM[i][1];
+        }
+        return null;
+    }
+
+    /**
+     * 给定弹窗里的全部文案，返回应当自动点击的按钮；没有可安全点击的按钮时返回 null。
+     * 只认「GPS 轨迹异常」这一条软提示，且只点旁路按钮（继续跑步）。
+     */
+    public static String autoDismissButton(String dialogText) {
+        if (dialogText == null || !dialogText.contains(GPS_WARN_MARKER)) return null;
+        for (int i = 0; i < GPS_WARN_SAFE_BUTTONS.length; i++) {
+            if (dialogText.contains(GPS_WARN_SAFE_BUTTONS[i])) return GPS_WARN_SAFE_BUTTONS[i];
         }
         return null;
     }
