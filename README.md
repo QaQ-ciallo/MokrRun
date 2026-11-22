@@ -237,6 +237,12 @@ $env:MOKR_KS_PASS = "yourpass"
 
 ## 📝 更新日志
 
+### v1.0.160（分支 `feat/track-jitter-20261122`，未发布）
+
+- 轨迹拟人化：合成位置沿路线法向叠加横向抖动（`jit`，App 默认下发 0.9 m，上限 3 m），确认后 20 秒渐入；预备与暂停不抖动，暂停仍严格冻结
+- 抖动只改横向，沿路线推进、里程与步数口径不变；`jit=0` 即回到原来的纯直线行为
+- 新增 `tests/test_jitter.py`：默认关闭、幅度上限、渐入、暂停冻结、同刻一致
+- 说明与未验证项见 [交付记录 1.0.160](docs/交付-轨迹抖动-1.0.160-2026-11-22.md)
 ### v1.0.159（分支 `feat/self-contained-detection-bypass-20261121`，未发布）
 
 - **自包含检测绕过**：目标应用读 `development_settings_enabled` / `adb_enabled` 时进程内一律返回 0；命中 `sports.safe.*`、`run.app.utils.n$a`、`common.utils.safe.*` 等自绘检查类时按返回类型中和。**不再依赖外部模块**即可越过「发现虚拟定位 / 请关闭开发者选项」
