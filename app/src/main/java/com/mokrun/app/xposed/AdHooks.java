@@ -6,6 +6,7 @@ import android.content.Intent;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 目标应用的「外部跳转」与「运营位」处理：拦掉启动期快应用广告，并自动确认说明页。
@@ -133,6 +134,65 @@ public final class AdHooks {
         return false;
     }
 
+    // ---- 开屏广告 -----------------------------------------------------------
+
+    /**
+     * 目标应用开屏广告走 AdScope(AMPS)：SplashActivity.O() 里
+     * `new AMPSSplashAd(...).loadAd()`，加载成功回调里 show(容器)。
+     * 这里把 loadAd/show 都短路掉：广告位不加载、不展示，也就不存在
+     * 「加载后跳快应用」那条链路；界面自身的 5 秒倒计时照常，到点进入主页。
+     *
+     * 激励视频（H5 触发、带奖励）不动，避免把用户主动触发的功能弄坏。
+     */
+    private static void hookSplashAd(final ClassLoader cl) {
+        final String[] done = new String[1];
+        XC_MethodHook watcher = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                try {
+                    Object arg = param.args != null && param.args.length > 0 ? param.args[0] : null;
+                    if (!(arg instanceof String)) return;
+                    if (!TargetPolicy.SPLASH_AD_CLASS.equals(arg)) return;
+                    if (done[0] != null) return;
+                    Object r = param.getResult();
+                    if (!(r instanceof Class)) return;
+                    done[0] = "1";
+                    neutralizeSplash((Class<?>) r);
+                } catch (Throwable ignored) {
+                }
+            }
+        };
+        try {
+            XposedBridge.hookAllMethods(ClassLoader.class, "loadClass", watcher);
+            XposedBridge.log(TAG + ": splash ad watcher installed on ClassLoader.loadClass");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": splash ad watcher failed " + t);
+        }
+        // 类若已加载过（例如模块晚于 SDK 初始化），直接补挂一次
+        try {
+            neutralizeSplash(XposedHelpers.findClass(TargetPolicy.SPLASH_AD_CLASS, cl));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void neutralizeSplash(Class<?> clazz) {
+        String[] methods = {"loadAd", "show"};
+        for (int i = 0; i < methods.length; i++) {
+            final String m = methods[i];
+            try {
+                XposedBridge.hookAllMethods(clazz, m, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        param.setResult(null);
+                        XposedBridge.log(TAG + ": splash ad skipped -> " + m);
+                    }
+                });
+                XposedBridge.log(TAG + ": splash ad blocked -> " + m);
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": splash ad hook skipped (" + m + ") " + t);
+            }
+        }
+    }
     // ---- 「GPS 轨迹异常」软提示自动旁路 -------------------------------------
 
     /**

@@ -17,7 +17,8 @@ public final class EnvironmentHooks {
     private static final String TAG = "MokrRun";
 
     /** 命中即认为「疑似 Root 特征」的路径关键字（小写比较） */
-    private static final String[] ROOT_TOKENS = {"/su", "magisk", "superuser.apk", "frida-server"};
+    /** 命中即认为「疑似 Root 特征」的关键字（su 按路径段单独判断，避免 /system/usr 误伤） */
+    private static final String[] ROOT_TOKENS = {"magisk", "superuser.apk", "frida-server"};
 
     /** 这些前缀下的路径不做任何改写，避免影响应用自己的文件读写 */
     private static final String[] SAFE_PREFIXES = {"/data/user/", "/storage/", "/data/data/"};
@@ -37,6 +38,11 @@ public final class EnvironmentHooks {
         String lower = path.toLowerCase();
         for (int i = 0; i < SAFE_PREFIXES.length; i++) {
             if (lower.startsWith(SAFE_PREFIXES[i])) return false;
+        }
+        // su 必须是完整路径段：/system/bin/su 命中，/system/usr/... 不命中
+        String[] segs = lower.split("/");
+        for (int i = 0; i < segs.length; i++) {
+            if ("su".equals(segs[i])) return true;
         }
         for (int i = 0; i < ROOT_TOKENS.length; i++) {
             if (lower.contains(ROOT_TOKENS[i])) return true;

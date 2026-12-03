@@ -27,6 +27,9 @@ public final class TargetPolicy {
 
     static final String[] GPS_WARN_SAFE_BUTTONS = {"继续跑步"};
 
+    /** 开屏广告 SDK 入口（AdScope/AMPS，类名未混淆，可直接反射取） */
+    public static final String SPLASH_AD_CLASS = "xyz.adscope.amps.ad.splash.AMPSSplashAd";
+
     private TargetPolicy() {}
 
     public static boolean isAdPackage(String pkg) {
