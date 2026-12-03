@@ -541,7 +541,7 @@ public final class MotionEngine {
         double s = (tMs - sSessionStart) / 1000.0;
         if (s <= 0.0) return 0.0;
         double ramp = Math.min(1.0, s / 20.0);
-        double n = 0.6 * Math.sin(s / 2.6) + 0.4 * Math.sin(s / 1.1 + 1.7);
+        double n = 0.6 * Math.sin(s / 5.0) + 0.4 * Math.sin(s / 3.0 + 1.7);
         return sJitter * ramp * n;
     }
 
@@ -1254,7 +1254,44 @@ public final class MotionEngine {
         }
     }
 
+    // ---- 按目标应用同一公式自检（hw0.D / hw0.d） --------------------------
+    // 应用每 30/60 秒取最近 30 个点，逐对算「直线距离 ÷ 时间差」，
+    // 超过 5.0 m/s 的点若多于 40% 就判「GPS 轨迹异常」。这里用同样口径自检并打日志。
+
+    private static final int METRIC_WINDOW = 30;
+    private static final long[] sMetricT = new long[METRIC_WINDOW];
+    private static final double[] sMetricLat = new double[METRIC_WINDOW];
+    private static final double[] sMetricLon = new double[METRIC_WINDOW];
+    private static int sMetricIdx = 0;
+    private static int sMetricCount = 0;
+
+    private static void metricSample(Location l) {
+        sMetricT[sMetricIdx] = l.getTime();
+        sMetricLat[sMetricIdx] = l.getLatitude();
+        sMetricLon[sMetricIdx] = l.getLongitude();
+        sMetricIdx = (sMetricIdx + 1) % METRIC_WINDOW;
+        if (sMetricCount < METRIC_WINDOW) sMetricCount++;
+        if (sMetricCount < METRIC_WINDOW) return;
+        int over = 0;
+        double max = 0.0;
+        for (int k = 0; k + 1 < METRIC_WINDOW; k++) {
+            int a = (sMetricIdx + k) % METRIC_WINDOW;
+            int b = (a + 1) % METRIC_WINDOW;
+            long dt = sMetricT[b] - sMetricT[a];
+            if (dt <= 0) continue;
+            double dy = (sMetricLat[b] - sMetricLat[a]) * 111320.0;
+            double dx = (sMetricLon[b] - sMetricLon[a]) * 111320.0
+                    * Math.cos(Math.toRadians(sMetricLat[a]));
+            double v = Math.sqrt(dy * dy + dx * dx) / (dt / 1000.0);
+            if (v > 5.0) over++;
+            if (v > max) max = v;
+        }
+        XposedBridge.log(TAG + ": app-metric over5=" + over + "/" + (METRIC_WINDOW - 1)
+                + " max=" + String.format(java.util.Locale.US, "%.2f", max) + "m/s");
+    }
+
     private static void emitLocation() {
+        metricSample(current());
         ArrayList<LocationListener> ls;
         synchronized (sListeners) {
             if (sListeners.isEmpty()) return;
