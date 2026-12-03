@@ -70,6 +70,10 @@ public class DetectionBypassRegression {
                 "应用私有目录不得被改写");
         check(!EnvironmentHooks.isRootLikePath("/storage/emulated/0/Download/su.txt"),
                 "sdcard 不得被改写");
+        check(!EnvironmentHooks.isRootLikePath("/system/usr/share/zoneinfo/Asia/Shanghai"),
+                "/system/usr 不得被当成 su 误伤");
+        check(!EnvironmentHooks.isRootLikePath("/data/local/tmp/supervisor.log"),
+                "supervisor 这类前缀不得被当成 superuser");
         check(!EnvironmentHooks.isRootLikePath(null), "null 路径必须安全");
         check(EnvironmentHooks.isRootLikeCommand("/system/xbin/which su"), "which su 应命中");
         check(EnvironmentHooks.isRootLikeCommand("busybox --list"), "busybox 应命中");

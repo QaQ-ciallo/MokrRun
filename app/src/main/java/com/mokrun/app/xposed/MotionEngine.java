@@ -1264,6 +1264,7 @@ public final class MotionEngine {
     private static final double[] sMetricLon = new double[METRIC_WINDOW];
     private static int sMetricIdx = 0;
     private static int sMetricCount = 0;
+    private static int sMetricWindows = 0;
 
     private static void metricSample(Location l) {
         sMetricT[sMetricIdx] = l.getTime();
@@ -1286,6 +1287,9 @@ public final class MotionEngine {
             if (v > 5.0) over++;
             if (v > max) max = v;
         }
+        sMetricWindows++;
+        // 每 4 个窗口（约 30 秒）记一次，避免刷屏
+        if (sMetricWindows % 4 != 1) return;
         XposedBridge.log(TAG + ": app-metric over5=" + over + "/" + (METRIC_WINDOW - 1)
                 + " max=" + String.format(java.util.Locale.US, "%.2f", max) + "m/s");
     }
