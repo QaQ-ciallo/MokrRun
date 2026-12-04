@@ -24,6 +24,7 @@ public final class AdHooks {
         hookStartActivity();
         hookAutoConfirm();
         hookGpsWarning();
+        hookSplashAd(cl);
     }
 
     // ---- 去广告 -------------------------------------------------------------
