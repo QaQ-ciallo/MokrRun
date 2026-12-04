@@ -1271,8 +1271,10 @@ public final class MotionEngine {
         sMetricLat[sMetricIdx] = l.getLatitude();
         sMetricLon[sMetricIdx] = l.getLongitude();
         sMetricIdx = (sMetricIdx + 1) % METRIC_WINDOW;
-        if (sMetricCount < METRIC_WINDOW) sMetricCount++;
-        if (sMetricCount < METRIC_WINDOW) return;
+        if (sMetricCount < METRIC_WINDOW) { sMetricCount++; return; }
+        // 窗口填满后，每 120 个采样（≈30 秒）才统计一次，避免每帧重算与刷屏
+        sMetricWindows++;
+        if (sMetricWindows % 120 != 0) return;
         int over = 0;
         double max = 0.0;
         for (int k = 0; k + 1 < METRIC_WINDOW; k++) {
@@ -1287,9 +1289,6 @@ public final class MotionEngine {
             if (v > 5.0) over++;
             if (v > max) max = v;
         }
-        sMetricWindows++;
-        // 每 4 个窗口（约 30 秒）记一次，避免刷屏
-        if (sMetricWindows % 4 != 1) return;
         XposedBridge.log(TAG + ": app-metric over5=" + over + "/" + (METRIC_WINDOW - 1)
                 + " max=" + String.format(java.util.Locale.US, "%.2f", max) + "m/s");
     }
