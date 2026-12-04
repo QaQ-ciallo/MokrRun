@@ -97,6 +97,18 @@ public class DetectionBypassRegression {
         check(TargetPolicy.autoDismissButton("普通提示\n继续跑步") == null, "非该提示不得自动点");
         check(TargetPolicy.autoDismissButton(null) == null, "null 文案必须安全");
 
+        // 7) 快手风控 SDK 的 root 检测（af/aj）
+        check(DetectionBypass.watched("com.kuaishou.weapon.p0.af"), "应监视快手风控包");
+        check(DetectionBypass.watched("com.bxkj.student.v2.ui.MainActivity"), "应监视应用包");
+        check(!DetectionBypass.watched("com.example.other"), "无关包不得处理");
+        Object[][] af = DetectionBypass.policyFor("com.kuaishou.weapon.p0.af");
+        check(af != null && af.length == 1 && "a".equals(af[0][0]), "af#a 策略缺失");
+        Object[][] aj = DetectionBypass.policyFor("com.kuaishou.weapon.p0.aj");
+        check(aj != null && aj.length == 10, "aj 应有 10 个方法，实为 " + (aj == null ? "null" : aj.length));
+        check(Integer.valueOf(1).equals(DetectionBypass.valueForKind(DetectionBypass.KIND_INT_ONE)),
+                "ro.secure 类判据必须返回 1");
+        check(DetectionBypass.valueForKind(DetectionBypass.KIND_NULL) == null, "空值判据必须返回 null");
+
         System.out.println("检测绕过策略契约全部通过");
     }
 }
