@@ -9,9 +9,9 @@
 [![Release](https://img.shields.io/badge/release-v1.1.0-3482FF?style=flat-square)](../../releases)
 [![Download](https://img.shields.io/badge/download-APK-2EA44F?style=flat-square&logo=android&logoColor=white)](../../releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](#-兼容性)
-[![Framework](https://img.shields.io/badge/LSPosed-Xposed-8A2BE2?style=flat-square)](#-安装)
-[![Language](https://img.shields.io/badge/Java-8-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](#-从源码构建)
+[![Platform](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](#兼容性)
+[![Framework](https://img.shields.io/badge/LSPosed-Xposed-8A2BE2?style=flat-square)](#安装)
+[![Language](https://img.shields.io/badge/Java-8-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](#从源码构建)
 [![Stars](https://img.shields.io/github/stars/QaQ-ciallo/MokrRun?style=flat-square&color=FFB300)](../../stargazers)
 
 一个 LSPosed 模块：把「校园跑」类应用的轨迹与步数，变成可规划、可调速、可复现的模拟。
