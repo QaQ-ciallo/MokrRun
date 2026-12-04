@@ -74,7 +74,7 @@
 
 | 悬浮窗 | 设置 |
 |:---:|:---:|
-| <img src="docs/img/float.png" width="240" /> | 速度 / 步频 / 步长 / 反检测开关 |
+| <img src="docs/img/float.png" width="240" /> | <img src="docs/img/setting.png" width="240" /> |
 
 </div>
 
