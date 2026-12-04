@@ -6,7 +6,7 @@
 
 **在地图上画一条线，让它替你跑完**
 
-[![Release](https://img.shields.io/badge/release-v1.0.155-3482FF?style=flat-square)](../../releases)
+[![Release](https://img.shields.io/badge/release-v1.1.0-3482FF?style=flat-square)](../../releases)
 [![Download](https://img.shields.io/badge/download-APK-2EA44F?style=flat-square&logo=android&logoColor=white)](../../releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](#-兼容性)
@@ -20,12 +20,9 @@
 
 ### 下载
 
-[**MokrRun-1.0.155.apk**](../../releases/latest) · Android 8.0+
+[**MokrRun-1.1.0.apk**](../../releases/latest) · Android 8.0+
 
 <sub>所有版本见 [Releases](../../releases) 页</sub>
-
-> **已发布：1.0.155**（上方链接指向当前 Release）。
-> **下一个版本：1.1.0** —— 已在分支完成候选构建与验证，Release 上线后此处与下载链接一并切换。
 
 </div>
 
