@@ -37,7 +37,10 @@ public final class DetectionBypass {
     private static final String TAG = "MokrRun";
 
     /** 只处理目标应用自己的类，避免影响框架与第三方 SDK */
-    private static final String TARGET_PREFIX = "com.bxkj.student";
+    private static final String[] WATCH_PREFIXES = {
+            "com.bxkj.student",
+            "com.kuaishou.weapon",
+    };
 
     /** 目标应用读这两个键判断「是否开启开发者选项 / USB 调试」，进程内一律读成 0 */
     private static final String[] ZERO_KEYS = {
@@ -50,6 +53,8 @@ public final class DetectionBypass {
     static final int KIND_INT_ZERO = 2;
     static final int KIND_EMPTY_LIST = 3;
     static final int KIND_EMPTY_STRING = 4;
+    static final int KIND_INT_ONE = 5;
+    static final int KIND_NULL = 6;
 
     /**
      * 候选安全检查类 → {方法名, 预期返回类型}。
@@ -66,6 +71,13 @@ public final class DetectionBypass {
             {"com.bxkj.student.v2.common.utils.safe.d", new Object[][]{{"a", KIND_BOOL_FALSE}}},
             {"com.bxkj.student.v2.common.utils.safe.f", new Object[][]{{"c", KIND_BOOL_FALSE}}},
             {"com.bxkj.student.v2.common.utils.safe.h", new Object[][]{{"a", KIND_BOOL_FALSE}}},
+            // 快手联盟风控 SDK 的 root 检测（与外部模块同口径：ro.secure/ro.debuggable 类返回 1）
+            {"com.kuaishou.weapon.p0.af", new Object[][]{{"a", KIND_INT_ZERO}}},
+            {"com.kuaishou.weapon.p0.aj", new Object[][]{
+                    {"a", KIND_INT_ZERO}, {"c", KIND_NULL}, {"d", KIND_INT_ONE},
+                    {"e", KIND_INT_ONE}, {"f", KIND_INT_ONE}, {"g", KIND_NULL},
+                    {"h", KIND_INT_ZERO}, {"i", KIND_EMPTY_STRING},
+                    {"j", KIND_EMPTY_STRING}, {"k", KIND_EMPTY_STRING}}},
     };
 
     private static final Object NO_CHANGE = new Object();
@@ -135,9 +147,7 @@ public final class DetectionBypass {
                     Object arg = param.args != null && param.args.length > 0 ? param.args[0] : null;
                     if (!(arg instanceof String)) return;
                     String name = (String) arg;
-                    if (name.length() < TARGET_PREFIX.length() || !name.startsWith(TARGET_PREFIX)) {
-                        return;
-                    }
+                    if (!watched(name)) return;
                     if (policyFor(name) == null) return;
                     Object result = param.getResult();
                     if (!(result instanceof Class)) return;
@@ -152,6 +162,15 @@ public final class DetectionBypass {
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": bypass classloader hook failed " + t);
         }
+    }
+
+    /** 是否属于要监视的包（目标应用自身 + 快手风控 SDK） */
+    static boolean watched(String className) {
+        if (className == null) return false;
+        for (int i = 0; i < WATCH_PREFIXES.length; i++) {
+            if (className.startsWith(WATCH_PREFIXES[i])) return true;
+        }
+        return false;
     }
 
     /** 类名 → 策略（{方法名, 期望类型}[]）；不在表内返回 null（纯函数） */
@@ -204,6 +223,8 @@ public final class DetectionBypass {
      * 取不到方法对象时退回策略声明。
      */
     static Object valueFor(Object param, int kind) {
+        // 这些是「必须是特定值」的判据（如 ro.secure/ro.debuggable 要报 1），不按返回类型推导
+        if (kind == KIND_INT_ONE || kind == KIND_NULL) return valueForKind(kind);
         Method m = methodOf(param);
         if (m != null) {
             Object byType = valueForType(m.getReturnType());
@@ -228,6 +249,8 @@ public final class DetectionBypass {
         if (kind == KIND_INT_ZERO) return Integer.valueOf(0);
         if (kind == KIND_EMPTY_LIST) return new ArrayList<Object>();
         if (kind == KIND_EMPTY_STRING) return "";
+        if (kind == KIND_INT_ONE) return Integer.valueOf(1);
+        if (kind == KIND_NULL) return null;
         return NO_CHANGE;
     }
 
