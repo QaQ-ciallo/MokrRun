@@ -7,6 +7,8 @@
 #   MOKR_KS_PASS keystore 密码（默认 changeme）
 #
 # 版本号由 version.txt 自增，构建时注入 manifest 与 BuildConfigTag
+param([switch]$VerifyOnly, [switch]$Bump)
+
 $ErrorActionPreference = "Continue"
 
 $root   = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -17,13 +19,16 @@ $javad  = Join-Path $app "src\main\java"
 $assets = Join-Path $app "src\main\assets"
 $manifest = Join-Path $app "AndroidManifest.xml"
 $verFile  = Join-Path $root "version.txt"
+$nameFile = Join-Path $root "version_name.txt"
 
 $tools = if ($env:MOKR_TOOLS) { $env:MOKR_TOOLS } else { Join-Path (Split-Path -Parent $root) "build\tools" }
 
 # ---- version ---------------------------------------------------------------
+# 版本号默认取自 version.txt（原样使用，保证「干净副本重建 = 同一产物」）；
+# 需要递进时显式加 -Bump。versionName 优先取 version_name.txt，缺省沿用 1.0.<code>。
 $prev = if (Test-Path $verFile) { [int]((Get-Content $verFile -Raw).Trim()) } else { 0 }
-$verCode = $prev + 1
-$verName = "1.0.$verCode"
+$verCode = if ($Bump) { $prev + 1 } else { $prev }
+$verName = if (Test-Path $nameFile) { (Get-Content $nameFile -Raw).Trim() } else { "1.0.$verCode" }
 # 允许固定构建时间戳：复现/复验时用 MOKR_BUILD_STAMP=yyyyMMdd-HHmm 可得到逐字节一致的 DEX
 $stamp   = if ($env:MOKR_BUILD_STAMP) { $env:MOKR_BUILD_STAMP } else { (Get-Date).ToString("yyyyMMdd-HHmm") }
 Set-Content -Path $verFile -Value $verCode -Encoding ascii
@@ -55,7 +60,21 @@ $d8jar = if (Test-Path $r8Local) { $r8Local } else { Join-Path $bt "lib\d8.jar" 
 $keystore = if ($env:MOKR_KS) { $env:MOKR_KS } else { Join-Path $root "release.jks" }
 $ksPass   = if ($env:MOKR_KS_PASS) { $env:MOKR_KS_PASS } else { "changeme" }
 
+if (-not (Test-Path $javaExe)) { throw "java not found: $javaExe (check MOKR_TOOLS)" }
+if (-not (Test-Path $apksignerJar)) { throw "apksigner.jar not found: $apksignerJar (check MOKR_TOOLS)" }
+
 function Step($n, $msg) { Write-Host ("== [{0}/7] {1} ==" -f $n, $msg) -ForegroundColor Cyan }
+
+if ($VerifyOnly) {
+    $apkToCheck = Join-Path $out "MokrRun.apk"
+    if (-not (Test-Path $apkToCheck)) { throw "no apk at $apkToCheck" }
+    $verifyOut = & $javaExe -jar $apksignerJar verify $apkToCheck 2>&1
+    $verifyCode = $LASTEXITCODE
+    $verifyOut | ForEach-Object { Write-Host $_ }
+    if ($verifyCode -ne 0) { throw "apksigner verify failed (exit $verifyCode)" }
+    Write-Host "apksigner verify: OK" -ForegroundColor Green
+    exit 0
+}
 
 Step 1 "clean"
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
@@ -137,6 +156,9 @@ if (-not (Test-Path $keystore)) {
 if ($LASTEXITCODE -ne 0) { throw "apksigner failed ($LASTEXITCODE)" }
 
 & $javaExe -jar $apksignerJar verify (Join-Path $out "MokrRun.apk") 2>&1 | ForEach-Object { Write-Host $_ }
+$verifyCode = $LASTEXITCODE
+if ($verifyCode -ne 0) { throw "apksigner verify failed (exit $verifyCode)" }
+Write-Host "apksigner verify: OK" -ForegroundColor Green
 
 Step 7 "done"
 Write-Host ("built " + (Join-Path $out "MokrRun.apk")) -ForegroundColor Green
