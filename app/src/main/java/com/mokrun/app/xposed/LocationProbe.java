@@ -66,7 +66,10 @@ public final class LocationProbe {
                 XposedBridge.hookAllMethods(transport, "onLocationChanged", new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
-                        if (!MotionEngine.isActive()) return;
+                        if (!MotionEngine.isActive()) {
+                            polishRealFixes(param);
+                            return;
+                        }
                         completeSystemCallback(param);
                         param.setResult(null);
                     }
@@ -352,6 +355,40 @@ public final class LocationProbe {
             XposedBridge.log(TAG + ": hooked getLastLocation (fused client)");
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": getLastLocation hook skipped (" + t + ")");
+        }
+    }
+
+    /**
+     * 预备期放行真实定位时，只把「质量字段」修正为健康值，坐标/时间保持真实。
+     *
+     * 应用在预备期就开始采集，真实 GNSS 室内是 0 星、精度 30 m，
+     * 它会据此判「GPS 轨迹异常」，而且要跑够一段才恢复。
+     */
+    private static void polishRealFixes(XC_MethodHook.MethodHookParam param) {
+        if (!MotionEngine.isSessionEnabled()) return;
+        try {
+            Object arg = param.args != null && param.args.length > 0 ? param.args[0] : null;
+            if (arg instanceof android.location.Location) {
+                polish((android.location.Location) arg);
+            } else if (arg instanceof java.util.List) {
+                for (Object o : (java.util.List<?>) arg) {
+                    if (o instanceof android.location.Location) polish((android.location.Location) o);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void polish(android.location.Location l) {
+        try {
+            l.setAccuracy(3.0f);
+            android.os.Bundle b = l.getExtras();
+            if (b == null) b = new android.os.Bundle();
+            b.putInt("satellites", MotionEngine.satellites());
+            b.putInt("maxCn0", 33);
+            b.putInt("meanCn0", 29);
+            l.setExtras(b);
+        } catch (Throwable ignored) {
         }
     }
 }

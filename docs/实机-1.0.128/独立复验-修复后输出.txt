@@ -1,35 +1,35 @@
 ﻿=== 150 取消确认 ===
-python : C:\Users\Hen\Desktop\�ֻ�\MokrRun\build\mokr-jvm-iemyaa90\android\os\Handler.java:20: ����: ������ Handler�ж���
+python : <????>\Desktop\�ֻ�\MokrRun\build\mokr-jvm-iemyaa90\android\os\Handler.java:20: ����: ������ Handler�ж���
 �˷��� removeCallbacks(Runnable)
 所在位置 行:5 字符: 1
 + python "MokrRun-150取消确认独立验收.py" 2>&1 | Out-File $out -Encoding UTF8 - ...
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (C:\Users\Hen\De...backs(Runnable):String) [], RemoteException
+    + CategoryInfo          : NotSpecified: (<????>\De...backs(Runnable):String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
  
     public void removeCallbacks(Runnable r) { tasks.removeIf(x -> x.runnable == r); }
                 ^
-C:\Users\Hen\Desktop\�ֻ�\MokrRun\build\mokr-jvm-iemyaa90\com\mokrun\app\DraftActivity.java:241: ����: �Ҳ�������
+<????>\Desktop\�ֻ�\MokrRun\build\mokr-jvm-iemyaa90\com\mokrun\app\DraftActivity.java:241: ����: �Ҳ�������
         if (isFinishing() || isDestroyed()) return true;
             ^
   ����:   ���� isFinishing()
   λ��: �� DraftActivity
-C:\Users\Hen\Desktop\�ֻ�\MokrRun\build\mokr-jvm-iemyaa90\com\mokrun\app\DraftActivity.java:241: ����: �Ҳ�������
+<????>\Desktop\�ֻ�\MokrRun\build\mokr-jvm-iemyaa90\com\mokrun\app\DraftActivity.java:241: ����: �Ҳ�������
         if (isFinishing() || isDestroyed()) return true;
                              ^
   ����:   ���� isDestroyed()
   λ��: �� DraftActivity
 3 ������
 Traceback (most recent call last):
-  File "C:\Users\Hen\Desktop\手机\MokrRun-150取消确认独立验收.py", line 103, in <module>
+  File "<????>\Desktop\手机\MokrRun-150取消确认独立验收.py", line 103, in <module>
     base=jvm_fakes.build(jdk,{'com/mokrun/app/CancelAcceptance.java':harness},
                         ['data.LocationHelper','data.LocateTracker','data.RouteDraft'],overrides=overrides)
-  File "C:\Users\Hen\Desktop\手机\MokrRun\tests\jvm_fakes.py", line 642, in build
+  File "<????>\Desktop\手机\MokrRun\tests\jvm_fakes.py", line 642, in build
     subprocess.run([javac, "--release", "8", "-nowarn", "-encoding", "UTF-8",
     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
                     "-d", str(base), *fakes, *prod], check=True)
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "C:\Users\Hen\AppData\Local\Python\pythoncore-3.14-64\Lib\subprocess.py", line 577, in run
+  File "<????>\AppData\Local\Python\pythoncore-3.14-64\Lib\subprocess.py", line 577, in run
     raise CalledProcessError(retcode, process.args,
                              output=stdout, stderr=stderr)
 subprocess.CalledProcessError: Command '['C:\\mokrtools\\jdk\\jdk-21.0.13+9\\bin\\javac.exe', '--release', '8', '-nowar
@@ -95,7 +95,7 @@ python : Traceback (most recent call last):
     + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
  
-  File "C:\Users\Hen\Desktop\手机\MokrRun-150定位新鲜度独立验收.py", line 98, in <module>
+  File "<????>\Desktop\手机\MokrRun-150定位新鲜度独立验收.py", line 98, in <module>
     assert 'evaluateAndSend(fOrigin, fRoute, lat, lon, accuracy, 0L)' in draft
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError

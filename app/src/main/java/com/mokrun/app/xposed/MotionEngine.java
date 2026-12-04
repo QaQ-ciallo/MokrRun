@@ -201,6 +201,14 @@ public final class MotionEngine {
     private static Handler sHandler = null;
     private static long sTicks = 0;
     private static long sLastTick = 0L;
+    /**
+     * 时间接缝：生产环境恒为系统时间；JVM 回归可写入固定值来复现「采样相位抖动」。
+     * 只在 tick()/current() 里使用，避免测试依赖真实等待。
+     */
+    private static volatile long sNowOverride = 0L;
+
+    static long now() { return sNowOverride != 0L ? sNowOverride : System.currentTimeMillis(); }
+
     /** 定位监听器：value = true 表示单次定位（requestSingleUpdate），投递一次即解除 */
     private static final Map<LocationListener, Boolean> sListeners =
             Collections.synchronizedMap(new IdentityHashMap<LocationListener, Boolean>());
@@ -434,11 +442,68 @@ public final class MotionEngine {
         XposedBridge.log(TAG + ": mode set to " + mode + " (via command)");
     }
 
+
+    /**
+     * 不改状态地预测「沿路线再前进 ahead 米」的位置。
+     *
+     * 目的：current() 返回的不再是 250 ms 阶跃落点，而是按时间插值到「此刻」的位置。
+     * 否则应用在非 250 ms 整数倍采样时，看到的位移在 3/4/5 个 tick 之间跳，
+     * 算出的速度在 3.6~6.0 m/s 之间抖，分段的配速着色就会黄绿交替。
+     */
+    private static double[] peekAhead(double ahead) {
+        int n = sLat.length;
+        if (n < 2 || ahead <= 0) return new double[]{sCurLat, sCurLon};
+        int seg = sSeg;
+        if (seg < 0 || seg > n - 1) { seg = 0; }
+        double prog = sSegProgress;
+        int dir = sDir == 0 ? 1 : sDir;
+        double remaining = ahead;
+        int guard = 0;
+        while (remaining > 1e-9 && guard++ < 4096) {
+            int other = seg + dir;
+            if (other < 0 || other >= n) { dir = -dir; other = seg + dir; }
+            if (other < 0 || other >= n) break;
+            double segLen = dist(sLat[seg], sLon[seg], sLat[other], sLon[other]);
+            double left = segLen - prog;
+            if (left <= 1e-9) { seg = other; prog = 0; continue; }
+            if (remaining < left) { prog += remaining; remaining = 0; }
+            else { remaining -= left; seg = other; prog = 0; }
+        }
+        int other = seg + dir;
+        if (other < 0 || other >= n) other = seg;
+        double segLen = dist(sLat[seg], sLon[seg], sLat[other], sLon[other]);
+        double f = segLen <= 1e-9 ? 0 : Math.max(0, Math.min(1, prog / segLen));
+        return new double[]{
+                sLat[seg] + (sLat[other] - sLat[seg]) * f,
+                sLon[seg] + (sLon[other] - sLon[seg]) * f};
+    }
+
     public static Location current() {
         Location l = new Location("gps");
-        l.setLatitude(sCurLat);
-        l.setLongitude(sCurLon);
-        l.setSpeed(speedNow());
+        // 按「此刻」插值：应用无论何时采样，位移都严格等于 速度 × 间隔
+        double ahead = 0.0;
+        if (isRunningNow() && sLastTick > 0L) {
+            double dt = (now() - sLastTick) / 1000.0;
+            if (dt > 0) ahead = sSpeed * Math.min(dt, DT_MAX);
+        }
+        double[] p = peekAhead(ahead);
+        // 真实跑步不会贴着折线走：沿路线法向叠加慢变偏移（幅度由 cfg 的 jit 控制，
+        // 默认 0 = 关闭）。只改横向、不改沿路线推进，因此里程与步数口径不受影响；
+        // 暂停/预备不抖动，确认后的前 20 秒渐入，保证「确认瞬间位置 = 起点」。
+        if (isRunningNow()) {
+            double off = lateralOffsetMetres(now());
+            if (off != 0.0) {
+                double[] nm = normalMetres();
+                if (nm != null) {
+                    double cosLat = Math.max(0.2, Math.cos(Math.toRadians(p[0])));
+                    p[0] += (nm[0] * off) / METRES_PER_DEG;
+                    p[1] += (nm[1] * off) / (METRES_PER_DEG * cosLat);
+                }
+            }
+        }
+        l.setLatitude(p[0]);
+        l.setLongitude(p[1]);
+        l.setSpeed(isRunningNow() ? sSpeed : 0f);
         l.setAccuracy(3.0f);
         l.setAltitude(altitude());
         l.setTime(System.currentTimeMillis());
@@ -454,6 +519,48 @@ public final class MotionEngine {
         } catch (Throwable ignored) {
         }
         return l;
+    }
+
+    // ---- 位置抖动（让轨迹不像机器画出来的直线） -----------------------------
+
+    /** 纬度方向每度对应的米数（小范围内足够精确） */
+    private static final double METRES_PER_DEG = 111320.0;
+
+    /** 横向抖动幅度（米），由 cfg 的 jit 下发；0 = 关闭，保持原有的纯直线行为 */
+    private static double sJitter = 0.0;
+
+    /** 本次确认的时刻：抖动在此之后渐入，保证确认瞬间位置严格等于起点 */
+    private static long sSessionStart = 0L;
+
+    /**
+     * 当前位置相对路线的横向偏移（米）。用两个不同周期的正弦叠加成平滑随机游走：
+     * 确定性、无需 Random，JVM 与真机结果一致，便于回归断言。
+     */
+    static double lateralOffsetMetres(long tMs) {
+        if (sJitter <= 0.0 || sSessionStart <= 0L) return 0.0;
+        double s = (tMs - sSessionStart) / 1000.0;
+        if (s <= 0.0) return 0.0;
+        double ramp = Math.min(1.0, s / 20.0);
+        double n = 0.6 * Math.sin(s / 5.0) + 0.4 * Math.sin(s / 3.0 + 1.7);
+        return sJitter * ramp * n;
+    }
+
+    /** 当前路段的单位法向（米制），返回 {north, east}；退化路段返回 null */
+    private static double[] normalMetres() {
+        int n = sLat.length;
+        if (n < 2) return null;
+        int a = sSeg;
+        if (a < 0 || a > n - 1) a = 0;
+        int dir = sDir == 0 ? 1 : sDir;
+        int b = a + dir;
+        if (b < 0 || b >= n) b = a - dir;
+        if (b < 0 || b >= n) return null;
+        double cosLat = Math.cos(Math.toRadians((sLat[a] + sLat[b]) / 2.0));
+        double north = (sLat[b] - sLat[a]) * METRES_PER_DEG;
+        double east = (sLon[b] - sLon[a]) * METRES_PER_DEG * cosLat;
+        double len = Math.sqrt(north * north + east * east);
+        if (len < 1e-6) return null;
+        return new double[]{-east / len, north / len};
     }
 
     // ---- lifecycle ---------------------------------------------------------
@@ -679,10 +786,12 @@ public final class MotionEngine {
         sIntentMode = true;
         sRunCheckedAt = System.currentTimeMillis();
         sConfigLoaded = true;
-        // 预备态不建立运动时间基准：确认时再重置，避免补算停留时长
-        sLastTick = 0L;
+        // 预备态不推进：这里只是给非运行态一个合理的时间基准（tick() 在非运行态每个 tick 也会刷新它）。
+        // 确认时 resetCounters() 会把它重打到确认时刻，所以预备期停留不会被补算成距离。
+        sLastTick = now();
         XposedBridge.log(TAG + ": prepared session=" + sSessionId
-                + " mode=PREPARED points=" + sLat.length);
+                + " mode=PREPARED points=" + sLat.length
+                + " jit=" + sJitter + "m");
         sendAck(sSessionId, "", true, null, OP_PREPARE);
     }
 
@@ -746,10 +855,13 @@ public final class MotionEngine {
         sSegProgress = 0;
         sDir = 1;
         cancelFaceFreeze("confirm");
-        // 重置累计：步数基数保持单调，里程归零，sLastTick 归零 → 首个 tick 用 250ms 基准
+        // 重置累计：步数基数保持单调，里程归零；sLastTick 打在「确认那一刻」，
+        // 首个 tick 只按确认后的真实间隔推进（上限 DT_MAX），不补算预备期停留。
         resetCounters();
         sMode = MODE_RUNNING;
         sIntentMode = true;
+        // 抖动从确认这一刻起算（渐入），确认瞬间的取样仍严格等于起点
+        sSessionStart = now();
         sRunCheckedAt = System.currentTimeMillis();
         sAppliedToken = token;
         sendAck(session, token, true, null);
@@ -908,6 +1020,7 @@ public final class MotionEngine {
         int rs = -1;
         float alt = -1f;
         int acc = -2;
+        double jit = -1.0;
         if (cfg != null) {
             String[] parts = cfg.split(";");
             for (int i = 0; i < parts.length; i++) {
@@ -926,6 +1039,7 @@ public final class MotionEngine {
                     else if ("rs".equals(k)) rs = Integer.parseInt(v);
                     else if ("alt".equals(k)) alt = Float.parseFloat(v);
                     else if ("acc".equals(k)) acc = Integer.parseInt(v);
+                    else if ("jit".equals(k)) jit = Double.parseDouble(v);
                 } catch (Throwable ignored) {
                 }
             }
@@ -937,6 +1051,8 @@ public final class MotionEngine {
         if (alt > ALT_MIN) sAlt = inRange(alt, ALT_MIN, ALT_MAX) ? alt : sAlt;
         // acc<0 是「不伪装、保留真实值」的显式约定（见 SDKLocationHook），因此接受 -1
         if (acc >= ACC_MIN) sGpsAccStatus = inRange(acc, ACC_MIN, ACC_MAX) ? acc : sGpsAccStatus;
+        // 横向抖动幅度：0 = 关闭；上限 3 m，超过就不像人了
+        if (jit >= 0.0) sJitter = jit <= 3.0 ? jit : 3.0;
         applyConfigInner(sp, cd, st);
     }
 
@@ -1077,7 +1193,7 @@ public final class MotionEngine {
         sSteps = 0;
         sStepAccum = 0;
         sTicks = 0;
-        sLastTick = 0;
+        sLastTick = now();
     }
 
     // ---- tick --------------------------------------------------------------
@@ -1138,7 +1254,47 @@ public final class MotionEngine {
         }
     }
 
+    // ---- 按目标应用同一公式自检（hw0.D / hw0.d） --------------------------
+    // 应用每 30/60 秒取最近 30 个点，逐对算「直线距离 ÷ 时间差」，
+    // 超过 5.0 m/s 的点若多于 40% 就判「GPS 轨迹异常」。这里用同样口径自检并打日志。
+
+    private static final int METRIC_WINDOW = 30;
+    private static final long[] sMetricT = new long[METRIC_WINDOW];
+    private static final double[] sMetricLat = new double[METRIC_WINDOW];
+    private static final double[] sMetricLon = new double[METRIC_WINDOW];
+    private static int sMetricIdx = 0;
+    private static int sMetricCount = 0;
+    private static int sMetricWindows = 0;
+
+    private static void metricSample(Location l) {
+        sMetricT[sMetricIdx] = l.getTime();
+        sMetricLat[sMetricIdx] = l.getLatitude();
+        sMetricLon[sMetricIdx] = l.getLongitude();
+        sMetricIdx = (sMetricIdx + 1) % METRIC_WINDOW;
+        if (sMetricCount < METRIC_WINDOW) { sMetricCount++; return; }
+        // 窗口填满后，每 120 个采样（≈30 秒）才统计一次，避免每帧重算与刷屏
+        sMetricWindows++;
+        if (sMetricWindows % 120 != 0) return;
+        int over = 0;
+        double max = 0.0;
+        for (int k = 0; k + 1 < METRIC_WINDOW; k++) {
+            int a = (sMetricIdx + k) % METRIC_WINDOW;
+            int b = (a + 1) % METRIC_WINDOW;
+            long dt = sMetricT[b] - sMetricT[a];
+            if (dt <= 0) continue;
+            double dy = (sMetricLat[b] - sMetricLat[a]) * 111320.0;
+            double dx = (sMetricLon[b] - sMetricLon[a]) * 111320.0
+                    * Math.cos(Math.toRadians(sMetricLat[a]));
+            double v = Math.sqrt(dy * dy + dx * dx) / (dt / 1000.0);
+            if (v > 5.0) over++;
+            if (v > max) max = v;
+        }
+        XposedBridge.log(TAG + ": app-metric over5=" + over + "/" + (METRIC_WINDOW - 1)
+                + " max=" + String.format(java.util.Locale.US, "%.2f", max) + "m/s");
+    }
+
     private static void emitLocation() {
+        metricSample(current());
         ArrayList<LocationListener> ls;
         synchronized (sListeners) {
             if (sListeners.isEmpty()) return;
