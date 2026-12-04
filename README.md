@@ -179,9 +179,9 @@ speed=4.8  cadence=3.12  stride=1.54  spdmax=5.0  sat=14  qr=2  acc=0
 |---|---|---|
 | 原生 Android / LineageOS | ✅ | 配置通道直接可用 |
 | MIUI / HyperOS | ✅ | 已适配；注意 ContentProvider 冷启动会被拦，广播通道兜底 |
-| 目标应用 `com.bxkj.student` | ✅ | 实测 v2.0.22（360 加固，业务代码在壳内） |
+| 目标应用 `com.bxkj.student` | ✅ | 实测 v2.0.26（业务代码在加固壳内，运行时 hook 为主） |
 
-**已验证的设备**：小米 15（24129PN74C）/ HyperOS Android 16 (API 36) / SukiSU Ultra + LSPosed。
+**已验证的环境**：小米机型 / Android 16 (API 36) / LSPosed + Zygisk 方案。
 
 > 其他「校园跑」应用理论上可用，但定位 SDK 不同的话，需要补充对应的 hook。
 > 目标应用若被加固，静态反编译拿不到业务逻辑，只能以运行时 hook 为主。
