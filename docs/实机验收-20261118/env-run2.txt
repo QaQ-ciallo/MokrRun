@@ -7,9 +7,9 @@
 | 模块 | com.mokrun.app **1.0.120**（lastUpdateTime 2026-11-18 07:08:13；APK SHA-256 `A910E627E63685C9423D5B0A7C8C4C26C0E09CAAFB0B3CEE395BD65A58715DE9`） |
 | 目标应用 | com.bxkj.student **2.0.26**（lastUpdateTime 2026-11-17 11:25:05） |
 | 外部模块 | com.pansoul.fucktsn **2.0.18**（本轮**开启**，已注入目标进程） |
-| 其它已注入模块 | com.dsh.tsnaudit（TSN-AUDIT-SYNTH，在目标进程内持续输出规则行） |
+| 其它已注入模块 | 历史观测模块（TSN-AUDIT-SYNTH，在目标进程内持续输出规则行） |
 | 已安装但未观察到注入 | org.frknkrc44.hma_oss（HMA-OSS） |
-| 设备 | 1e3f46a0 / 24129PN74C / Android 16 (API 36) / BP2A.250605.031.A3 |
+| 设备 | （已隐去） / 小米旗舰 / Android 16 (API 36) / BP2A.250605.031.A3 |
 | 设备设置 | development_settings_enabled=1，adb_enabled=1，secure mock_location=0，`com.cxorz.anywhere` MOCK_LOCATION=allow（**本轮不改**） |
 
 ## 注入证据（07:30:25，目标进程 pid 23400）

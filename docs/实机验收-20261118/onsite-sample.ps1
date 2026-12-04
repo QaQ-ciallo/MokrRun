@@ -4,7 +4,7 @@ param(
     [int]$Minutes = 10,
     [int]$IntervalSec = 60,
     [string]$Adb = "C:\Program Files\ASUS\GlideX\adb.exe",
-    [string]$Dir = "C:\Users\Hen\Desktop\手机\MokrRun\docs\实机验收-20261118"
+    [string]$Dir = "<本地路径>\Desktop\手机\MokrRun\docs\实机验收-20261118"
 )
 $ErrorActionPreference = "Continue"
 New-Item -ItemType Directory -Force -Path "$Dir\shots" | Out-Null
